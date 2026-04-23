@@ -1,0 +1,2203 @@
+<!DOCTYPE html>
+<!-- 
+  ============================================================
+  🍱 LUNCH MATE - 점심 메이트 매칭 앱
+  ============================================================
+  기능 요약:
+  1) 회원가입: 사진 / 전화번호 / 자기소개 / 나이대 / 성별 / 선호 음식
+  2) 로그인: 전화번호 기반 간편 로그인
+  3) 랜덤 매칭: 조건 없이 본인 제외 랜덤 1명 추천
+  4) 필터 매칭: 나이대 / 성별 / 음식 종류 필터 후 랜덤 추천
+  5) 하트 보내기: 관심 표현 (받은 하트 카운트)
+  6) 쪽지 보내기: 텍스트 메시지 전송 및 수신함 조회
+  7) 전체 멤버 브라우징
+  
+  데이터 저장:
+  - localStorage 기반 (실제 서비스 전환 시 API 교체 지점을 함수 단위로 분리)
+  - 초기 시드 데이터 자동 생성 (양재역 인근 확장 고려한 더미 유저 5명)
+
+  기술 스택:
+  - React 18 (UMD) + Babel Standalone (단일 HTML 파일 실행)
+  - Vanilla CSS (외부 프레임워크 없음)
+============================================================ -->
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>🍱 Lunch Mate - 오늘 점심 같이 먹을래요?</title>
+
+  <!-- ===== React / ReactDOM / Babel (CDN) ===== -->
+  <script src="https://unpkg.com/react@18/umd/react.production.min.js" crossorigin></script>
+  <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js" crossorigin></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+  <style>
+    /* =========================================================
+       디자인 토큰 (따뜻한 오렌지 + 토스트 크림 컬러 팔레트)
+       - 점심 = 따뜻함 + 식욕 + 에너지 컨셉
+    ========================================================= */
+    :root {
+      --bg: #FFF8F1;              /* 크림 배경 */
+      --surface: #FFFFFF;         /* 카드 배경 */
+      --primary: #F4772E;         /* 메인 오렌지 (토니모리 스타일 컬러 일부 차용) */
+      --primary-dark: #D85A30;
+      --primary-soft: #FFEFE2;    /* 오렌지 연한 배경 */
+      --accent: #2C3E50;          /* 진한 네이비 (대비) */
+      --text: #1F1F1F;
+      --text-muted: #767676;
+      --border: rgba(0,0,0,0.08);
+      --success: #5DCAA5;
+      --danger: #E24B4A;
+      --heart: #FF4D6D;
+      --shadow-sm: 0 2px 8px rgba(244,119,46,0.08);
+      --shadow-md: 0 8px 24px rgba(0,0,0,0.08);
+      --radius-sm: 8px;
+      --radius-md: 14px;
+      --radius-lg: 20px;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* Pretendard 폰트 (한국어 최적화) */
+    @import url('https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.css');
+
+    #root {
+      max-width: 480px;        /* 모바일 퍼스트, PC에서도 중앙 정렬 */
+      margin: 0 auto;
+      min-height: 100vh;
+      background: var(--bg);
+      position: relative;
+      padding-bottom: 80px;    /* 하단 탭바 공간 */
+    }
+
+    /* ============ 공통 버튼 ============ */
+    .btn {
+      font-family: inherit;
+      font-size: 15px;
+      font-weight: 600;
+      border: none;
+      cursor: pointer;
+      padding: 12px 20px;
+      border-radius: var(--radius-md);
+      transition: transform 0.15s ease, box-shadow 0.15s ease, background 0.15s;
+    }
+    .btn:active { transform: scale(0.98); }
+    .btn-primary {
+      background: var(--primary);
+      color: #fff;
+      box-shadow: var(--shadow-sm);
+    }
+    .btn-primary:hover { background: var(--primary-dark); }
+    .btn-ghost {
+      background: transparent;
+      color: var(--text-muted);
+      border: 1px solid var(--border);
+    }
+    .btn-ghost:hover { background: var(--primary-soft); color: var(--primary-dark); }
+    .btn-block { width: 100%; }
+    .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+    /* ============ 공통 입력 ============ */
+    .input, .textarea, .select {
+      width: 100%;
+      font-family: inherit;
+      font-size: 15px;
+      padding: 12px 14px;
+      border: 1.5px solid var(--border);
+      border-radius: var(--radius-sm);
+      background: var(--surface);
+      color: var(--text);
+      transition: border 0.15s;
+    }
+    .input:focus, .textarea:focus, .select:focus {
+      outline: none;
+      border-color: var(--primary);
+    }
+    .textarea { resize: vertical; min-height: 90px; }
+
+    .label {
+      display: block;
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text-muted);
+      margin-bottom: 6px;
+    }
+
+    /* ============ 상단 헤더 ============ */
+    .header {
+      padding: 20px 20px 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background: var(--bg);
+      position: sticky;
+      top: 0;
+      z-index: 10;
+    }
+    .logo {
+      font-size: 22px;
+      font-weight: 800;
+      color: var(--primary);
+      letter-spacing: -0.5px;
+    }
+    .logo span { color: var(--accent); }
+
+    /* ============ 화면 공통 ============ */
+    .screen { padding: 8px 20px 24px; }
+    .title { font-size: 24px; font-weight: 800; margin-bottom: 6px; letter-spacing: -0.5px; }
+    .subtitle { font-size: 14px; color: var(--text-muted); margin-bottom: 20px; }
+
+    /* ============ 온보딩 / 로그인 화면 ============ */
+    .onboard {
+      padding: 60px 28px 28px;
+      text-align: center;
+    }
+    .onboard-emoji {
+      font-size: 76px;
+      margin-bottom: 20px;
+      animation: bounce 2s ease infinite;
+    }
+    @keyframes bounce {
+      0%, 100% { transform: translateY(0); }
+      50% { transform: translateY(-8px); }
+    }
+    .onboard-title { font-size: 28px; font-weight: 800; margin-bottom: 12px; letter-spacing: -0.8px; }
+    .onboard-desc {
+      font-size: 15px;
+      color: var(--text-muted);
+      margin-bottom: 36px;
+      line-height: 1.6;
+    }
+    .onboard-actions { display: flex; flex-direction: column; gap: 10px; }
+
+    /* ============ 프로필 카드 ============ */
+    .profile-card {
+      background: var(--surface);
+      border-radius: var(--radius-lg);
+      padding: 24px;
+      box-shadow: var(--shadow-md);
+      text-align: center;
+      margin-bottom: 16px;
+    }
+    .avatar {
+      width: 140px;
+      height: 140px;
+      border-radius: 50%;
+      object-fit: cover;
+      border: 4px solid var(--primary-soft);
+      margin: 0 auto 16px;
+      display: block;
+      background: var(--primary-soft);
+    }
+    .avatar-placeholder {
+      width: 140px; height: 140px;
+      border-radius: 50%;
+      background: var(--primary-soft);
+      display: flex; align-items: center; justify-content: center;
+      font-size: 52px;
+      margin: 0 auto 16px;
+    }
+    .profile-name { font-size: 22px; font-weight: 800; margin-bottom: 4px; }
+    .profile-meta { font-size: 14px; color: var(--text-muted); margin-bottom: 14px; }
+    .profile-bio {
+      font-size: 14px;
+      color: var(--text);
+      background: var(--primary-soft);
+      padding: 12px 14px;
+      border-radius: var(--radius-sm);
+      line-height: 1.55;
+      text-align: left;
+    }
+    .tag-row { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; margin-top: 12px; }
+    .tag {
+      font-size: 12px;
+      font-weight: 600;
+      padding: 4px 10px;
+      background: var(--primary-soft);
+      color: var(--primary-dark);
+      border-radius: 999px;
+    }
+
+    /* ============ 매칭 액션 (하트, 쪽지) ============ */
+    .action-row { display: flex; gap: 10px; margin-top: 16px; }
+    .action-btn {
+      flex: 1;
+      padding: 14px;
+      border-radius: var(--radius-md);
+      border: 1.5px solid var(--border);
+      background: var(--surface);
+      font-size: 14px;
+      font-weight: 700;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      transition: all 0.15s;
+    }
+    .action-btn:hover { border-color: var(--primary); background: var(--primary-soft); }
+    .action-btn.heart { color: var(--heart); }
+    .action-btn.msg { color: var(--accent); }
+
+    /* ============ 매칭 필터 ============ */
+    .filter-card {
+      background: var(--surface);
+      padding: 16px;
+      border-radius: var(--radius-md);
+      margin-bottom: 16px;
+      border: 1px solid var(--border);
+    }
+    .chip-group { display: flex; flex-wrap: wrap; gap: 8px; }
+    .chip {
+      padding: 8px 14px;
+      border-radius: 999px;
+      border: 1.5px solid var(--border);
+      background: var(--surface);
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text-muted);
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+    .chip.active {
+      background: var(--primary);
+      border-color: var(--primary);
+      color: #fff;
+    }
+
+    /* ============ 멤버 리스트 ============ */
+    .member-list { display: flex; flex-direction: column; gap: 10px; }
+    .member-item {
+      background: var(--surface);
+      border-radius: var(--radius-md);
+      padding: 12px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      border: 1px solid var(--border);
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+    .member-item:hover { border-color: var(--primary); transform: translateY(-1px); }
+    .member-item img, .member-item .mini-avatar {
+      width: 50px; height: 50px;
+      border-radius: 50%;
+      object-fit: cover;
+      background: var(--primary-soft);
+      display: flex; align-items: center; justify-content: center;
+      font-size: 24px;
+      flex-shrink: 0;
+    }
+    .member-info { flex: 1; min-width: 0; }
+    .member-name { font-weight: 700; font-size: 15px; }
+    .member-desc {
+      font-size: 12px;
+      color: var(--text-muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* ============ 쪽지함 ============ */
+    .msg-item {
+      background: var(--surface);
+      border-radius: var(--radius-md);
+      padding: 14px;
+      margin-bottom: 10px;
+      border: 1px solid var(--border);
+      border-left: 4px solid var(--primary);
+    }
+    .msg-from { font-weight: 700; font-size: 14px; margin-bottom: 4px; }
+    .msg-body { font-size: 14px; color: var(--text); line-height: 1.5; }
+    .msg-time { font-size: 11px; color: var(--text-muted); margin-top: 6px; }
+
+    /* ============ 하단 탭바 ============ */
+    .tabbar {
+      position: fixed;
+      bottom: 0;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 100%;
+      max-width: 480px;
+      background: var(--surface);
+      border-top: 1px solid var(--border);
+      display: flex;
+      padding: 8px 0 calc(8px + env(safe-area-inset-bottom));
+      z-index: 100;
+    }
+    .tab-item {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 2px;
+      padding: 6px 0;
+      background: transparent;
+      border: none;
+      cursor: pointer;
+      font-family: inherit;
+      color: var(--text-muted);
+      font-size: 11px;
+      font-weight: 600;
+    }
+    .tab-item.active { color: var(--primary); }
+    .tab-icon { font-size: 22px; line-height: 1; }
+    .tab-badge {
+      position: absolute;
+      top: 4px;
+      margin-left: 18px;
+      background: var(--danger);
+      color: #fff;
+      font-size: 10px;
+      font-weight: 700;
+      padding: 2px 6px;
+      border-radius: 999px;
+      min-width: 18px;
+      text-align: center;
+    }
+
+    /* ============ 모달 ============ */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(0,0,0,0.45);
+      display: flex;
+      align-items: flex-end;
+      justify-content: center;
+      z-index: 200;
+      animation: fadeIn 0.2s ease;
+    }
+    @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+    .modal {
+      background: var(--surface);
+      width: 100%;
+      max-width: 480px;
+      border-radius: 24px 24px 0 0;
+      padding: 20px;
+      animation: slideUp 0.25s ease;
+    }
+    @keyframes slideUp { from { transform: translateY(100%); } to { transform: translateY(0); } }
+    .modal-title { font-size: 18px; font-weight: 800; margin-bottom: 14px; }
+
+    /* ============ 토스트 알림 ============ */
+    .toast {
+      position: fixed;
+      bottom: 100px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: var(--accent);
+      color: #fff;
+      padding: 12px 20px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 600;
+      z-index: 300;
+      box-shadow: var(--shadow-md);
+      animation: toastIn 0.25s ease;
+    }
+    @keyframes toastIn {
+      from { opacity: 0; transform: translate(-50%, 10px); }
+      to { opacity: 1; transform: translate(-50%, 0); }
+    }
+
+    /* ============ 비어있음 상태 ============ */
+    .empty {
+      text-align: center;
+      padding: 40px 20px;
+      color: var(--text-muted);
+    }
+    .empty-emoji { font-size: 48px; margin-bottom: 12px; }
+
+    /* ============ 스켈레톤/로딩 ============ */
+    .match-loading {
+      text-align: center;
+      padding: 60px 20px;
+    }
+    .match-loading .emoji {
+      font-size: 60px;
+      animation: spin 1.5s linear infinite;
+    }
+    @keyframes spin {
+      0% { transform: rotate(0) scale(1); }
+      50% { transform: rotate(180deg) scale(1.2); }
+      100% { transform: rotate(360deg) scale(1); }
+    }
+
+    /* ============ 🆕 그룹 인원수 선택 버튼 ============ */
+    .group-size-row {
+      display: flex;
+      gap: 8px;
+      margin-top: 6px;
+    }
+    .group-size-btn {
+      flex: 1;
+      background: var(--surface);
+      border: 1.5px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 12px 8px;
+      cursor: pointer;
+      font-family: inherit;
+      transition: all 0.15s;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 2px;
+    }
+    .group-size-btn:hover {
+      border-color: var(--primary);
+      transform: translateY(-1px);
+    }
+    .group-size-btn.active {
+      background: var(--primary);
+      border-color: var(--primary);
+      color: #fff;
+      box-shadow: var(--shadow-sm);
+    }
+    .group-size-btn .gs-num {
+      font-size: 22px;
+      font-weight: 800;
+      line-height: 1;
+    }
+    .group-size-btn .gs-label {
+      font-size: 11px;
+      font-weight: 600;
+      opacity: 0.85;
+    }
+
+    /* ============ 🆕 그룹 매칭 결과 카드 리스트 ============ */
+    .group-list {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .group-card {
+      background: var(--surface);
+      border-radius: var(--radius-md);
+      padding: 14px;
+      border: 1px solid var(--border);
+      box-shadow: var(--shadow-sm);
+    }
+    .group-card-head {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 10px;
+    }
+    .group-avatar {
+      width: 56px; height: 56px;
+      border-radius: 50%;
+      object-fit: cover;
+      background: var(--primary-soft);
+      flex-shrink: 0;
+    }
+    .group-avatar-ph {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 26px;
+    }
+    .group-name { font-size: 16px; font-weight: 700; }
+    .group-meta { font-size: 12px; color: var(--text-muted); margin-top: 2px; }
+    .group-bio {
+      font-size: 13px;
+      color: var(--text);
+      background: var(--primary-soft);
+      padding: 10px 12px;
+      border-radius: var(--radius-sm);
+      line-height: 1.5;
+    }
+
+    /* 그룹 전체 일괄 발송 박스 */
+    .group-broadcast {
+      background: var(--primary-soft);
+      border-radius: var(--radius-md);
+      padding: 14px;
+      margin-top: 6px;
+      border: 1px dashed var(--primary);
+    }
+
+    /* 사진 업로드 프리뷰 */
+    .photo-upload {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 16px;
+    }
+    .photo-upload-box {
+      width: 120px; height: 120px;
+      border-radius: 50%;
+      border: 2px dashed var(--border);
+      background: var(--primary-soft);
+      display: flex; align-items: center; justify-content: center;
+      cursor: pointer;
+      overflow: hidden;
+      font-size: 36px;
+    }
+    .photo-upload-box img {
+      width: 100%; height: 100%;
+      object-fit: cover;
+    }
+    .photo-upload-box:hover { border-color: var(--primary); }
+    .photo-upload input[type="file"] { display: none; }
+
+    /* ============ 🆕 v3: 대기열·매칭 관련 UI ============ */
+
+    /* 매칭 화면 진행 중 배너 */
+    .active-banner {
+      background: #E8F5EE;
+      border: 1px solid #5DCAA5;
+      border-radius: var(--radius-md);
+      padding: 12px 16px;
+      margin-bottom: 16px;
+      cursor: pointer;
+      transition: transform 0.15s;
+    }
+    .active-banner:hover { transform: translateY(-1px); }
+
+    /* 내 매칭 화면 - 취소 한도 안내 바 */
+    .cancel-status {
+      font-size: 13px;
+      padding: 10px 14px;
+      border-radius: var(--radius-sm);
+      margin-bottom: 14px;
+      background: var(--primary-soft);
+      color: var(--primary-dark);
+    }
+    .cancel-status.sub {
+      background: #FAEEDA;
+      color: #854F0B;
+    }
+    .cancel-status.over {
+      background: #FCEBEB;
+      color: var(--danger);
+    }
+
+    /* 매칭 카드 리스트 */
+    .match-list {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .match-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 14px;
+      box-shadow: var(--shadow-sm);
+    }
+    .match-card-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 12px;
+    }
+    .match-time {
+      display: flex;
+      align-items: baseline;
+      gap: 8px;
+    }
+    .match-day { font-size: 16px; font-weight: 800; color: var(--text); }
+    .match-slot {
+      font-size: 14px; font-weight: 700;
+      color: var(--primary-dark);
+      background: var(--primary-soft);
+      padding: 2px 8px;
+      border-radius: 6px;
+    }
+
+    /* 상태 배지 */
+    .status-badge {
+      font-size: 11px;
+      font-weight: 700;
+      padding: 4px 10px;
+      border-radius: 999px;
+    }
+    .status-confirmed { background: #E8F5EE; color: #0F6E56; }
+    .status-waiting   { background: #FAEEDA; color: #854F0B; }
+    .status-cancelled { background: #FCEBEB; color: var(--danger); }
+
+    /* 매칭 멤버 리스트 */
+    .match-members {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      padding: 10px 0;
+      border-top: 1px dashed var(--border);
+    }
+    .match-member {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .match-avatar {
+      width: 42px; height: 42px;
+      border-radius: 50%;
+      object-fit: cover;
+      background: var(--primary-soft);
+      flex-shrink: 0;
+    }
+    .match-avatar-ph {
+      display: flex; align-items: center; justify-content: center;
+      font-size: 20px;
+    }
+    .match-cancel-btn {
+      margin-top: 10px;
+      color: var(--danger) !important;
+      border-color: #F7C1C1 !important;
+    }
+    .match-cancel-btn:hover {
+      background: #FCEBEB !important;
+      border-color: var(--danger) !important;
+    }
+
+    /* 구독 카드 */
+    .subscription-card {
+      background: var(--surface);
+      border: 1.5px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 16px;
+      margin-top: 16px;
+    }
+    .subscription-card.active {
+      background: linear-gradient(135deg, #FFEFE2 0%, #FAEEDA 100%);
+      border-color: var(--primary);
+    }
+    .sub-title {
+      font-size: 15px;
+      font-weight: 800;
+      margin-bottom: 4px;
+    }
+    .sub-desc {
+      font-size: 13px;
+      color: var(--text-muted);
+    }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+
+  <script type="text/babel">
+    /* ===========================================================
+       ⚙️  상수 정의 (Enum 역할)
+       - 선택지를 한 곳에서 관리하여 UI/필터 일관성 유지
+    =========================================================== */
+    const AGE_GROUPS = ['20대', '30대', '40대', '50대+'];  // 나이대 구분
+    const GENDERS = ['남성', '여성'];                        // 성별
+    const FOOD_TYPES = [                                      // 음식 종류
+      '한식', '중식', '일식', '양식', '분식', '아시안', '고기', '샐러드·건강식'
+    ];
+    const TIME_SLOTS = ['11:30', '12:00', '12:30', '13:00'];  // 🆕 점심 시간 슬롯
+
+    // 🆕 취소 정책
+    const CANCEL_POLICY = {
+      FREE_LIMIT: 3,   // 무료 사용자: 총 3회까지 취소 가능 (3회 이상부터 차단)
+      // 구독자는 무제한. 구독자 여부는 user.isSubscribed 플래그로 판정
+    };
+
+    const STORAGE_KEYS = {
+      USERS: 'lunchmate_users',        // 전체 유저 목록
+      CURRENT: 'lunchmate_current',    // 현재 로그인한 유저의 전화번호
+      HEARTS: 'lunchmate_hearts',      // 하트 발신/수신 로그
+      MESSAGES: 'lunchmate_messages',  // 쪽지 내역
+      REQUESTS: 'lunchmate_requests',  // 🆕 매칭 요청 풀 (대기열/예약 통합)
+      MATCHES:  'lunchmate_matches',   // 🆕 성사된 매칭 내역
+    };
+
+    /* ===========================================================
+       💾 로컬스토리지 유틸
+       - 추후 백엔드 API 교체 시 이 함수들만 수정하면 됨
+    =========================================================== */
+    const storage = {
+      get: (key, fallback = null) => {
+        try {
+          const raw = localStorage.getItem(key);
+          return raw ? JSON.parse(raw) : fallback;
+        } catch { return fallback; }
+      },
+      set: (key, value) => {
+        localStorage.setItem(key, JSON.stringify(value));
+      },
+    };
+
+    /* ===========================================================
+       🌱 초기 시드 데이터
+       - 첫 방문 시 데모용 더미 유저를 생성해서 바로 매칭 체험 가능
+       - 실서비스 전환 시 이 블록 제거
+    =========================================================== */
+    const seedData = () => {
+      if (storage.get(STORAGE_KEYS.USERS)) return;  // 이미 시드되어 있으면 스킵
+
+      // 🆕 모든 시드 유저에 구독·취소 카운트 기본값 포함
+      const baseFields = { isSubscribed: false, cancelCount: 0 };
+
+      const seedUsers = [
+        {
+          phone: '010-1111-1111', name: '김민준', ageGroup: '30대', gender: '남성',
+          foods: ['한식', '고기'], bio: '오늘도 든든하게! 김치찌개 러버입니다 🍲',
+          photo: '', createdAt: Date.now(), ...baseFields,
+        },
+        {
+          phone: '010-2222-2222', name: '이서연', ageGroup: '20대', gender: '여성',
+          foods: ['일식', '샐러드·건강식'], bio: '연어덮밥이 최고! 조용히 먹는 점심 좋아요.',
+          photo: '', createdAt: Date.now(), ...baseFields,
+        },
+        {
+          phone: '010-3333-3333', name: '박지훈', ageGroup: '40대', gender: '남성',
+          foods: ['중식', '양식'], bio: '탕수육엔 찍먹! 파스타도 좋아요. 양재역 근무.',
+          photo: '', createdAt: Date.now(), ...baseFields,
+        },
+        {
+          phone: '010-4444-4444', name: '최수아', ageGroup: '30대', gender: '여성',
+          foods: ['분식', '아시안'], bio: '떡볶이 + 쌀국수 사이에서 갈등 중입니다.',
+          photo: '', createdAt: Date.now(), ...baseFields,
+        },
+        {
+          phone: '010-5555-5555', name: '정도현', ageGroup: '20대', gender: '남성',
+          foods: ['양식', '샐러드·건강식'], bio: '샐러드에 닭가슴살이면 행복해요. 점심 친구 찾아요!',
+          photo: '', createdAt: Date.now(), ...baseFields,
+        },
+      ];
+
+      storage.set(STORAGE_KEYS.USERS, seedUsers);
+      storage.set(STORAGE_KEYS.HEARTS, []);
+      storage.set(STORAGE_KEYS.MESSAGES, []);
+      storage.set(STORAGE_KEYS.REQUESTS, []);  // 🆕 매칭 요청 풀
+      storage.set(STORAGE_KEYS.MATCHES, []);   // 🆕 성사된 매칭
+    };
+
+    seedData();
+
+    /* ===========================================================
+       🆕 매칭 엔진 유틸
+       ===========================================================
+       핵심 개념:
+       - '매칭 요청(request)' = 한 유저가 "이 날짜의 이 시간 슬롯에 점심 같이 먹을 사람 구해요"
+         라고 등록한 의사표시 한 건. 필터 조건(나이대/성별/음식)과 groupSize, status를 가짐.
+       - 상태(status): 'waiting' → 'matched' → (취소 시) 'cancelled'
+       - '매칭(match)' = 같은 날짜+슬롯+상호 호환 조건의 request N개가 모여 성사된 '그룹'.
+    =========================================================== */
+
+    // 오늘/내일/모레 날짜 YYYY-MM-DD 포맷 생성 (기본 예약 가능 범위: 오늘부터 3일)
+    const dateStr = (d) => {
+      const yyyy = d.getFullYear();
+      const mm = String(d.getMonth() + 1).padStart(2, '0');
+      const dd = String(d.getDate()).padStart(2, '0');
+      return `${yyyy}-${mm}-${dd}`;
+    };
+    const getDateOptions = () => {
+      const out = [];
+      for (let i = 0; i < 3; i++) {
+        const d = new Date();
+        d.setDate(d.getDate() + i);
+        out.push({
+          value: dateStr(d),
+          label: i === 0 ? '오늘' : i === 1 ? '내일' : '모레',
+          sub: `${d.getMonth() + 1}/${d.getDate()}`,
+        });
+      }
+      return out;
+    };
+
+    /* ----- 요청 호환성 판정 -----
+       두 request가 같은 점심을 먹을 수 있으려면:
+       1) 같은 date + slot
+       2) 같은 groupSize 선호  (2명끼리, 3명끼리, 4명끼리 따로)
+       3) 각자 지정한 필터(ageGroup/gender/food)를 서로 모두 만족해야 함 (쌍방 조건)
+       4) 둘 다 status === 'waiting' */
+    const isCompatible = (reqA, userA, reqB, userB) => {
+      if (reqA.date !== reqB.date) return false;
+      if (reqA.slot !== reqB.slot) return false;
+      if (reqA.groupSize !== reqB.groupSize) return false;
+      if (reqA.status !== 'waiting' || reqB.status !== 'waiting') return false;
+
+      // reqA의 필터가 userB에게 만족되는지 체크
+      const satisfies = (req, user) => {
+        if (req.filter.ageGroup && req.filter.ageGroup !== user.ageGroup) return false;
+        if (req.filter.gender   && req.filter.gender   !== user.gender)   return false;
+        if (req.filter.food     && !(user.foods || []).includes(req.filter.food)) return false;
+        return true;
+      };
+      return satisfies(reqA, userB) && satisfies(reqB, userA);
+    };
+
+    /* ----- 매칭 시도 (신규 요청 등록 직후 호출) -----
+       새 요청 newReq가 등록된 후, 기존 waiting 요청 풀에서 호환 가능한 것들을 찾아
+       groupSize - 1 명을 모을 수 있으면 '그룹 매칭' 성사. 그 외엔 waiting 유지.
+       여러 후보가 있을 경우, 모든 후보가 서로서로 호환되는 조합을 우선 탐색.
+
+       반환: { matched: boolean, matchRecord?, updatedRequests }
+    */
+    const tryMatch = (newReq) => {
+      const allRequests = storage.get(STORAGE_KEYS.REQUESTS, []);
+      const users = storage.get(STORAGE_KEYS.USERS, []);
+      const userByPhone = Object.fromEntries(users.map(u => [u.phone, u]));
+      const me = userByPhone[newReq.phone];
+
+      // 같은 날짜/슬롯/인원수의 다른 waiting 요청들 (본인 제외)
+      const candidates = allRequests.filter(r =>
+        r.id !== newReq.id &&
+        r.phone !== newReq.phone &&
+        r.status === 'waiting' &&
+        isCompatible(newReq, me, r, userByPhone[r.phone])
+      );
+
+      const needed = newReq.groupSize - 1;
+      if (candidates.length < needed) {
+        return { matched: false };  // 후보 부족 → 대기 유지
+      }
+
+      // ===== 모두가 서로 호환되는 N-요청 조합을 찾기 =====
+      // 간단한 DFS: 조합(combination) 생성 후 '상호 호환' 검증
+      const combine = (arr, k) => {
+        if (k === 0) return [[]];
+        if (arr.length < k) return [];
+        const [head, ...rest] = arr;
+        const withHead = combine(rest, k - 1).map(c => [head, ...c]);
+        const without = combine(rest, k);
+        return [...withHead, ...without];
+      };
+
+      const combos = combine(candidates, needed);
+      let chosen = null;
+      for (const combo of combos) {
+        const all = [newReq, ...combo];
+        // 그룹 내 모든 쌍이 상호 호환되는지 검사
+        let ok = true;
+        for (let i = 0; i < all.length && ok; i++) {
+          for (let j = i + 1; j < all.length && ok; j++) {
+            if (!isCompatible(all[i], userByPhone[all[i].phone], all[j], userByPhone[all[j].phone])) {
+              ok = false;
+            }
+          }
+        }
+        if (ok) { chosen = all; break; }
+      }
+      if (!chosen) return { matched: false };
+
+      // ===== 매칭 성사: status 업데이트 + match 레코드 생성 =====
+      const matchId = 'm_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
+      const matchRecord = {
+        id: matchId,
+        date: newReq.date,
+        slot: newReq.slot,
+        groupSize: newReq.groupSize,
+        memberPhones: chosen.map(r => r.phone),
+        requestIds: chosen.map(r => r.id),
+        status: 'confirmed',  // 자동 확정
+        createdAt: Date.now(),
+      };
+
+      const updatedRequests = allRequests.map(r => {
+        if (chosen.some(c => c.id === r.id)) {
+          return { ...r, status: 'matched', matchId };
+        }
+        return r;
+      });
+
+      storage.set(STORAGE_KEYS.REQUESTS, updatedRequests);
+      const matches = storage.get(STORAGE_KEYS.MATCHES, []);
+      storage.set(STORAGE_KEYS.MATCHES, [...matches, matchRecord]);
+
+      return { matched: true, matchRecord };
+    };
+
+    /* ----- 매칭 취소 -----
+       - status: 'confirmed' → 'cancelled'
+       - 취소자의 cancelCount++  (구독자는 카운트만 올리고 제한 없음)
+       - 남은 멤버의 요청은 다시 'waiting'으로 복원 → 재매칭 가능하도록
+    */
+    const cancelMatch = (matchId, cancelerPhone) => {
+      const matches = storage.get(STORAGE_KEYS.MATCHES, []);
+      const match = matches.find(m => m.id === matchId);
+      if (!match) return { ok: false, reason: '매칭을 찾을 수 없어요' };
+      if (match.status !== 'confirmed') return { ok: false, reason: '이미 취소되었거나 종료된 매칭이에요' };
+
+      const users = storage.get(STORAGE_KEYS.USERS, []);
+      const canceler = users.find(u => u.phone === cancelerPhone);
+      if (!canceler) return { ok: false, reason: '유저 정보를 찾을 수 없어요' };
+
+      // 취소 제한 체크: 무료 사용자는 3회 이상이면 차단
+      if (!canceler.isSubscribed && (canceler.cancelCount || 0) >= CANCEL_POLICY.FREE_LIMIT) {
+        return {
+          ok: false,
+          reason: `취소 한도(${CANCEL_POLICY.FREE_LIMIT}회)를 모두 사용했어요. 프리미엄 구독 시 무제한 취소 가능!`,
+          needSubscription: true,
+        };
+      }
+
+      // ===== 매칭 상태 업데이트 =====
+      const updatedMatches = matches.map(m =>
+        m.id === matchId
+          ? { ...m, status: 'cancelled', cancelledBy: cancelerPhone, cancelledAt: Date.now() }
+          : m
+      );
+      storage.set(STORAGE_KEYS.MATCHES, updatedMatches);
+
+      // ===== 요청들 상태 복원 =====
+      // 취소자의 요청 → 'cancelled', 나머지 멤버 → 'waiting' 복귀 (재매칭 기회 제공)
+      const allRequests = storage.get(STORAGE_KEYS.REQUESTS, []);
+      const updatedRequests = allRequests.map(r => {
+        if (r.matchId !== matchId) return r;
+        if (r.phone === cancelerPhone) {
+          return { ...r, status: 'cancelled' };
+        }
+        // 남은 멤버는 대기열로 복귀 (matchId 제거)
+        const { matchId: _, ...rest } = r;
+        return { ...rest, status: 'waiting' };
+      });
+      storage.set(STORAGE_KEYS.REQUESTS, updatedRequests);
+
+      // ===== 취소자 cancelCount 증가 =====
+      const updatedUsers = users.map(u =>
+        u.phone === cancelerPhone
+          ? { ...u, cancelCount: (u.cancelCount || 0) + 1 }
+          : u
+      );
+      storage.set(STORAGE_KEYS.USERS, updatedUsers);
+
+      return { ok: true, remainingUntilBlock: CANCEL_POLICY.FREE_LIMIT - ((canceler.cancelCount || 0) + 1) };
+    };
+
+    /* ----- 대기열 취소 (아직 매칭 안 된 요청 취소) -----
+       - waiting 상태의 요청만 취소. 취소 카운트는 증가시키지 않음 (매칭 전이므로 패널티 없음)
+    */
+    const cancelWaitingRequest = (requestId) => {
+      const allRequests = storage.get(STORAGE_KEYS.REQUESTS, []);
+      const updated = allRequests.map(r =>
+        r.id === requestId && r.status === 'waiting'
+          ? { ...r, status: 'cancelled' }
+          : r
+      );
+      storage.set(STORAGE_KEYS.REQUESTS, updated);
+      return { ok: true };
+    };
+
+    /* ===========================================================
+       🪝 Custom Hook: useLocalState
+       - state + localStorage 자동 동기화
+    =========================================================== */
+    const useLocalState = (key, initial) => {
+      const [value, setValue] = React.useState(() => storage.get(key, initial));
+      React.useEffect(() => { storage.set(key, value); }, [key, value]);
+      return [value, setValue];
+    };
+
+    /* ===========================================================
+       🎨 공용 컴포넌트: Toast (간단 알림)
+    =========================================================== */
+    const Toast = ({ message, onDone }) => {
+      React.useEffect(() => {
+        const t = setTimeout(onDone, 1800);
+        return () => clearTimeout(t);
+      }, [onDone]);
+      return <div className="toast">{message}</div>;
+    };
+
+    /* ===========================================================
+       🎨 공용 컴포넌트: Avatar
+       - 사진 있으면 이미지, 없으면 이모지 fallback
+    =========================================================== */
+    const Avatar = ({ photo, size = 'lg' }) => {
+      const cls = size === 'sm' ? 'mini-avatar' : 'avatar-placeholder';
+      if (photo) {
+        return <img src={photo} className={size === 'sm' ? 'mini-avatar' : 'avatar'} />;
+      }
+      return <div className={cls}>🍽️</div>;
+    };
+
+    /* ===========================================================
+       📱 화면: Onboarding (첫 진입)
+    =========================================================== */
+    const OnboardingScreen = ({ onLogin, onSignup }) => (
+      <div className="onboard">
+        <div className="onboard-emoji">🍱</div>
+        <h1 className="onboard-title">Lunch Mate</h1>
+        <p className="onboard-desc">
+          혼밥은 이제 그만!<br/>
+          같은 사무실 동료부터 양재역 근처 이웃까지,<br/>
+          오늘의 점심 친구를 찾아보세요.
+        </p>
+        <div className="onboard-actions">
+          <button className="btn btn-primary btn-block" onClick={onSignup}>
+            회원가입 하고 시작하기
+          </button>
+          <button className="btn btn-ghost btn-block" onClick={onLogin}>
+            이미 계정이 있어요
+          </button>
+        </div>
+      </div>
+    );
+
+    /* ===========================================================
+       📱 화면: SignupScreen
+       - 사진(파일 → base64), 전화번호, 이름, 자기소개
+       - 나이대, 성별, 선호 음식(복수) 수집
+    =========================================================== */
+    const SignupScreen = ({ onDone, onCancel }) => {
+      const [form, setForm] = React.useState({
+        name: '',
+        phone: '',
+        ageGroup: '',
+        gender: '',
+        foods: [],
+        bio: '',
+        photo: '',
+      });
+      const [error, setError] = React.useState('');
+
+      // 사진 업로드 → base64 변환 → state 저장
+      const handlePhoto = (e) => {
+        const file = e.target.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = (ev) => setForm(f => ({ ...f, photo: ev.target.result }));
+        reader.readAsDataURL(file);
+      };
+
+      // 음식 태그 토글 (복수 선택 가능)
+      const toggleFood = (food) => {
+        setForm(f => ({
+          ...f,
+          foods: f.foods.includes(food)
+            ? f.foods.filter(x => x !== food)
+            : [...f.foods, food],
+        }));
+      };
+
+      // 유효성 검사 후 저장
+      const submit = () => {
+        if (!form.name.trim()) return setError('이름을 입력해주세요');
+        if (!form.phone.trim()) return setError('전화번호를 입력해주세요');
+        if (!form.ageGroup) return setError('나이대를 선택해주세요');
+        if (!form.gender) return setError('성별을 선택해주세요');
+        if (form.foods.length === 0) return setError('좋아하는 음식을 한 개 이상 선택해주세요');
+
+        const users = storage.get(STORAGE_KEYS.USERS, []);
+        // 전화번호 중복 체크
+        if (users.some(u => u.phone === form.phone)) {
+          return setError('이미 가입된 전화번호입니다');
+        }
+        const newUser = {
+          ...form,
+          createdAt: Date.now(),
+          isSubscribed: false,   // 🆕 기본 무료 회원
+          cancelCount: 0,        // 🆕 매칭 취소 누적 횟수
+        };
+        storage.set(STORAGE_KEYS.USERS, [...users, newUser]);
+        storage.set(STORAGE_KEYS.CURRENT, form.phone);
+        onDone(newUser);
+      };
+
+      return (
+        <div className="screen">
+          <h2 className="title">회원가입</h2>
+          <p className="subtitle">프로필이 풍성할수록 매칭 확률이 올라가요!</p>
+
+          {/* 사진 업로드 */}
+          <div className="photo-upload">
+            <label className="photo-upload-box">
+              {form.photo ? <img src={form.photo} /> : <span>📷</span>}
+              <input type="file" accept="image/*" onChange={handlePhoto} />
+            </label>
+            <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+              {form.photo ? '탭해서 변경' : '프로필 사진 업로드'}
+            </span>
+          </div>
+
+          <div style={{ marginBottom: 14 }}>
+            <label className="label">이름</label>
+            <input className="input" placeholder="홍길동"
+              value={form.name}
+              onChange={e => setForm(f => ({ ...f, name: e.target.value }))} />
+          </div>
+
+          <div style={{ marginBottom: 14 }}>
+            <label className="label">전화번호 (로그인 ID)</label>
+            <input className="input" placeholder="010-1234-5678"
+              value={form.phone}
+              onChange={e => setForm(f => ({ ...f, phone: e.target.value }))} />
+          </div>
+
+          <div style={{ marginBottom: 14 }}>
+            <label className="label">나이대</label>
+            <div className="chip-group">
+              {AGE_GROUPS.map(a => (
+                <button key={a}
+                  className={`chip ${form.ageGroup === a ? 'active' : ''}`}
+                  onClick={() => setForm(f => ({ ...f, ageGroup: a }))}>{a}</button>
+              ))}
+            </div>
+          </div>
+
+          <div style={{ marginBottom: 14 }}>
+            <label className="label">성별</label>
+            <div className="chip-group">
+              {GENDERS.map(g => (
+                <button key={g}
+                  className={`chip ${form.gender === g ? 'active' : ''}`}
+                  onClick={() => setForm(f => ({ ...f, gender: g }))}>{g}</button>
+              ))}
+            </div>
+          </div>
+
+          <div style={{ marginBottom: 14 }}>
+            <label className="label">좋아하는 음식 (복수 선택)</label>
+            <div className="chip-group">
+              {FOOD_TYPES.map(f => (
+                <button key={f}
+                  className={`chip ${form.foods.includes(f) ? 'active' : ''}`}
+                  onClick={() => toggleFood(f)}>{f}</button>
+              ))}
+            </div>
+          </div>
+
+          <div style={{ marginBottom: 20 }}>
+            <label className="label">자기소개</label>
+            <textarea className="textarea"
+              placeholder="좋아하는 점심 메뉴, 점심 스타일을 자유롭게 적어주세요!"
+              value={form.bio}
+              onChange={e => setForm(f => ({ ...f, bio: e.target.value }))} />
+          </div>
+
+          {error && (
+            <div style={{
+              background: '#FCEBEB', color: 'var(--danger)',
+              padding: '10px 14px', borderRadius: 8,
+              fontSize: 13, marginBottom: 12,
+            }}>{error}</div>
+          )}
+
+          <button className="btn btn-primary btn-block" onClick={submit}>
+            가입 완료하기
+          </button>
+          <button className="btn btn-ghost btn-block" onClick={onCancel} style={{ marginTop: 8 }}>
+            뒤로
+          </button>
+        </div>
+      );
+    };
+
+    /* ===========================================================
+       📱 화면: LoginScreen - 전화번호 기반 간편 로그인
+    =========================================================== */
+    const LoginScreen = ({ onDone, onCancel }) => {
+      const [phone, setPhone] = React.useState('');
+      const [error, setError] = React.useState('');
+
+      const submit = () => {
+        const users = storage.get(STORAGE_KEYS.USERS, []);
+        const user = users.find(u => u.phone === phone.trim());
+        if (!user) return setError('가입된 계정이 없어요. 회원가입을 먼저 해주세요.');
+        storage.set(STORAGE_KEYS.CURRENT, user.phone);
+        onDone(user);
+      };
+
+      return (
+        <div className="screen" style={{ paddingTop: 40 }}>
+          <h2 className="title">로그인</h2>
+          <p className="subtitle">가입하신 전화번호를 입력해주세요</p>
+
+          <input className="input" placeholder="010-1234-5678"
+            value={phone} onChange={e => setPhone(e.target.value)}
+            style={{ marginBottom: 12 }} />
+
+          {error && (
+            <div style={{
+              background: '#FCEBEB', color: 'var(--danger)',
+              padding: '10px 14px', borderRadius: 8,
+              fontSize: 13, marginBottom: 12,
+            }}>{error}</div>
+          )}
+
+          <button className="btn btn-primary btn-block" onClick={submit}>
+            로그인
+          </button>
+          <button className="btn btn-ghost btn-block" onClick={onCancel} style={{ marginTop: 8 }}>
+            뒤로
+          </button>
+
+          <div style={{
+            marginTop: 24, padding: 14, background: 'var(--primary-soft)',
+            borderRadius: 10, fontSize: 12, color: 'var(--text-muted)',
+          }}>
+            💡 데모용 계정: <br/>
+            010-1111-1111 (김민준), 010-2222-2222 (이서연) 등
+          </div>
+        </div>
+      );
+    };
+
+    /* ===========================================================
+       📱 화면: MatchScreen (v3) - 대기열/예약 기반 자동 매칭
+       ===========================================================
+       플로우:
+       1) 사용자가 날짜 + 시간 슬롯 + 인원수 + 필터 설정
+       2) "매칭 대기 등록" 버튼 → 요청(request)이 풀에 등록
+       3) 서버(여기선 tryMatch) 가 같은 조건의 대기자 N-1명 있으면 즉시 자동 성사
+       4) 성사되면 매칭 탭에서 확인 + 취소 가능 (단, 3회 제한)
+    =========================================================== */
+    const MatchScreen = ({ me, onToast, onGoToMatches }) => {
+      // 날짜 선택 (오늘/내일/모레). 기본 '오늘'
+      const dateOptions = React.useMemo(() => getDateOptions(), []);
+      const [date, setDate] = React.useState(dateOptions[0].value);
+
+      // 시간 슬롯 (11:30/12:00/12:30/13:00). 기본 12:00
+      const [slot, setSlot] = React.useState('12:00');
+
+      // 인원수: 본인 포함 2/3/4명
+      const [groupSize, setGroupSize] = React.useState(2);
+
+      // 필터 (null = 제한 없음)
+      const [filter, setFilter] = React.useState({
+        ageGroup: null, gender: null, food: null,
+      });
+
+      const [submitting, setSubmitting] = React.useState(false);
+
+      // 현재 나의 활성 요청들(대기 중 또는 방금 매칭됨) — 리렌더용
+      const [myActive, setMyActive] = React.useState([]);
+
+      // 활성 요청 새로고침
+      const refreshMyActive = React.useCallback(() => {
+        const reqs = storage.get(STORAGE_KEYS.REQUESTS, [])
+          .filter(r => r.phone === me.phone && (r.status === 'waiting' || r.status === 'matched'))
+          .sort((a, b) => a.date.localeCompare(b.date) || a.slot.localeCompare(b.slot));
+        setMyActive(reqs);
+      }, [me.phone]);
+
+      React.useEffect(() => { refreshMyActive(); }, [refreshMyActive]);
+
+      // ===== 매칭 요청 등록 =====
+      const submitRequest = () => {
+        // 중복 체크: 같은 date+slot에 이미 waiting/matched 요청이 있으면 차단
+        const existing = storage.get(STORAGE_KEYS.REQUESTS, [])
+          .find(r => r.phone === me.phone && r.date === date && r.slot === slot
+                     && (r.status === 'waiting' || r.status === 'matched'));
+        if (existing) {
+          onToast('이미 같은 시간대에 매칭 요청이 있어요!');
+          return;
+        }
+
+        setSubmitting(true);
+
+        // 요청 레코드 생성
+        const newReq = {
+          id: 'r_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7),
+          phone: me.phone,
+          date, slot, groupSize,
+          filter: { ...filter },
+          status: 'waiting',
+          createdAt: Date.now(),
+        };
+        const reqs = storage.get(STORAGE_KEYS.REQUESTS, []);
+        storage.set(STORAGE_KEYS.REQUESTS, [...reqs, newReq]);
+
+        // 즉시 매칭 시도
+        setTimeout(() => {
+          const result = tryMatch(newReq);
+          setSubmitting(false);
+          refreshMyActive();
+
+          if (result.matched) {
+            onToast(`🎉 매칭 성사! ${result.matchRecord.memberPhones.length}명이 모였어요`);
+            // 성사 시 내 매칭 탭으로 이동 유도
+            setTimeout(() => onGoToMatches && onGoToMatches(), 1400);
+          } else {
+            onToast('✅ 대기열에 등록됐어요. 매칭되면 알려드릴게요!');
+          }
+        }, 700);
+      };
+
+      // ===== 대기 중 요청 취소 (매칭되기 전) =====
+      const cancelWaiting = (reqId) => {
+        cancelWaitingRequest(reqId);
+        refreshMyActive();
+        onToast('매칭 대기를 취소했어요');
+      };
+
+      // 이름/시간 포맷용 헬퍼
+      const fmtDate = (d) => {
+        const opt = dateOptions.find(o => o.value === d);
+        return opt ? `${opt.label} (${opt.sub})` : d;
+      };
+
+      // 같은 조건의 현재 대기자 수 (내 요청 등록 전 참고용 카운터)
+      const currentWaitCount = React.useMemo(() => {
+        const reqs = storage.get(STORAGE_KEYS.REQUESTS, []);
+        const users = storage.get(STORAGE_KEYS.USERS, []);
+        const userByPhone = Object.fromEntries(users.map(u => [u.phone, u]));
+        // 대략적 카운트: 같은 date+slot+groupSize 의 waiting 요청 수 (필터는 비교 안 함 — UI 힌트용)
+        return reqs.filter(r =>
+          r.phone !== me.phone &&
+          r.status === 'waiting' &&
+          r.date === date && r.slot === slot && r.groupSize === groupSize
+        ).length;
+      }, [date, slot, groupSize, me.phone, myActive]);
+
+      return (
+        <div className="screen">
+          <h2 className="title">점심 매칭 신청</h2>
+          <p className="subtitle">
+            원하는 시간에 대기하면, 같은 조건의 대기자와 자동으로 매칭돼요 🍽️
+          </p>
+
+          {/* ===== 내 활성 요청 배너 (진행 중인 것 있을 때만) ===== */}
+          {myActive.length > 0 && (
+            <div className="active-banner" onClick={onGoToMatches}>
+              <div style={{ fontSize: 13, fontWeight: 700 }}>
+                🔔 진행 중인 매칭 {myActive.length}건
+              </div>
+              <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>
+                탭해서 자세히 보기 →
+              </div>
+            </div>
+          )}
+
+          {/* ===== 날짜 선택 ===== */}
+          <div className="filter-card" style={{ background: 'var(--primary-soft)' }}>
+            <label className="label" style={{ color: 'var(--primary-dark)' }}>📅 언제 드실래요?</label>
+            <div className="group-size-row">
+              {dateOptions.map(d => (
+                <button key={d.value}
+                  className={`group-size-btn ${date === d.value ? 'active' : ''}`}
+                  onClick={() => setDate(d.value)}>
+                  <div className="gs-num" style={{ fontSize: 15 }}>{d.label}</div>
+                  <div className="gs-label">{d.sub}</div>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* ===== 시간 슬롯 선택 ===== */}
+          <div className="filter-card">
+            <label className="label">⏰ 시간 슬롯</label>
+            <div className="chip-group">
+              {TIME_SLOTS.map(t => (
+                <button key={t}
+                  className={`chip ${slot === t ? 'active' : ''}`}
+                  onClick={() => setSlot(t)}>{t}</button>
+              ))}
+            </div>
+          </div>
+
+          {/* ===== 인원수 선택 ===== */}
+          <div className="filter-card">
+            <label className="label">👥 몇 명이 함께? (본인 포함)</label>
+            <div className="group-size-row">
+              {[2, 3, 4].map(n => (
+                <button key={n}
+                  className={`group-size-btn ${groupSize === n ? 'active' : ''}`}
+                  onClick={() => setGroupSize(n)}>
+                  <div className="gs-num">{n}</div>
+                  <div className="gs-label">
+                    {n === 2 ? '둘이서' : n === 3 ? '셋이서' : '넷이서'}
+                  </div>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* ===== 필터 (조건) ===== */}
+          <div className="filter-card">
+            <div style={{ marginBottom: 12 }}>
+              <label className="label">나이대 (선택)</label>
+              <div className="chip-group">
+                <button className={`chip ${!filter.ageGroup ? 'active' : ''}`}
+                  onClick={() => setFilter(f => ({ ...f, ageGroup: null }))}>전체</button>
+                {AGE_GROUPS.map(a => (
+                  <button key={a}
+                    className={`chip ${filter.ageGroup === a ? 'active' : ''}`}
+                    onClick={() => setFilter(f => ({ ...f, ageGroup: a }))}>{a}</button>
+                ))}
+              </div>
+            </div>
+
+            <div style={{ marginBottom: 12 }}>
+              <label className="label">성별 (선택)</label>
+              <div className="chip-group">
+                <button className={`chip ${!filter.gender ? 'active' : ''}`}
+                  onClick={() => setFilter(f => ({ ...f, gender: null }))}>전체</button>
+                {GENDERS.map(g => (
+                  <button key={g}
+                    className={`chip ${filter.gender === g ? 'active' : ''}`}
+                    onClick={() => setFilter(f => ({ ...f, gender: g }))}>{g}</button>
+                ))}
+              </div>
+            </div>
+
+            <div>
+              <label className="label">음식 종류 (선택)</label>
+              <div className="chip-group">
+                <button className={`chip ${!filter.food ? 'active' : ''}`}
+                  onClick={() => setFilter(f => ({ ...f, food: null }))}>전체</button>
+                {FOOD_TYPES.map(f => (
+                  <button key={f}
+                    className={`chip ${filter.food === f ? 'active' : ''}`}
+                    onClick={() => setFilter(o => ({ ...o, food: f }))}>{f}</button>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          {/* ===== 실시간 대기자 힌트 ===== */}
+          <div style={{
+            fontSize: 12, color: 'var(--text-muted)',
+            textAlign: 'center', marginBottom: 12,
+          }}>
+            {currentWaitCount > 0
+              ? `🟢 지금 ${fmtDate(date)} ${slot} / ${groupSize}명 대기자 ${currentWaitCount}명`
+              : `⚪ 아직 ${fmtDate(date)} ${slot} / ${groupSize}명 대기자가 없어요 — 첫 대기자가 되어보세요`}
+          </div>
+
+          {/* ===== 등록 버튼 ===== */}
+          <button className="btn btn-primary btn-block"
+            onClick={submitRequest} disabled={submitting}>
+            {submitting ? '매칭 시도 중...' : '🎲 매칭 대기열 등록'}
+          </button>
+
+          {/* ===== 안내 문구 ===== */}
+          <div style={{
+            marginTop: 16, padding: 14,
+            background: 'var(--surface)', border: '1px solid var(--border)',
+            borderRadius: 10, fontSize: 12, color: 'var(--text-muted)',
+            lineHeight: 1.7,
+          }}>
+            💡 <b>매칭 방식 안내</b><br/>
+            · 같은 날짜+시간대에 조건이 맞는 대기자가 있으면 자동 매칭돼요<br/>
+            · 매칭되면 바로 확정되지만, 점심 시간 전까지 취소 가능<br/>
+            · 무료 회원은 누적 <b>3회까지만 취소</b> 가능 (구독 시 무제한)
+          </div>
+        </div>
+      );
+    };
+
+    /* ===========================================================
+       📱 화면: MyMatchesScreen - 내 매칭 관리 화면
+       ===========================================================
+       구성:
+       - 탭 1) 확정된 매칭: 성사된 그룹 보기 + 취소 가능
+       - 탭 2) 대기 중: 아직 상대 못 찾은 대기열 요청 (바로 취소 가능, 패널티 X)
+       - 탭 3) 지난 기록: 완료/취소된 매칭 히스토리
+    =========================================================== */
+    const MyMatchesScreen = ({ me, onToast, onUserUpdate }) => {
+      const [tab, setTab] = React.useState('confirmed');
+
+      // 리로드 트리거 (취소 등 상태 변경 후 재계산)
+      const [tick, setTick] = React.useState(0);
+      const bump = () => setTick(t => t + 1);
+
+      // 최신 유저 정보 (취소 카운트 등) 다시 불러오기
+      const currentMe = React.useMemo(() => {
+        const users = storage.get(STORAGE_KEYS.USERS, []);
+        return users.find(u => u.phone === me.phone) || me;
+      }, [me.phone, tick]);
+
+      // 데이터 조회
+      const data = React.useMemo(() => {
+        const matches = storage.get(STORAGE_KEYS.MATCHES, []);
+        const requests = storage.get(STORAGE_KEYS.REQUESTS, []);
+        const users = storage.get(STORAGE_KEYS.USERS, []);
+        const userByPhone = Object.fromEntries(users.map(u => [u.phone, u]));
+
+        // 나의 매칭 (내가 memberPhones에 있는 것)
+        const myMatches = matches.filter(m => m.memberPhones.includes(me.phone));
+        const confirmed = myMatches.filter(m => m.status === 'confirmed')
+          .sort((a, b) => (a.date + a.slot).localeCompare(b.date + b.slot));
+        const past = myMatches.filter(m => m.status !== 'confirmed')
+          .sort((a, b) => b.createdAt - a.createdAt);
+
+        // 나의 대기 요청
+        const waiting = requests.filter(r => r.phone === me.phone && r.status === 'waiting')
+          .sort((a, b) => (a.date + a.slot).localeCompare(b.date + b.slot));
+
+        return { confirmed, past, waiting, userByPhone };
+      }, [me.phone, tick]);
+
+      // 취소 핸들러
+      const handleCancelMatch = (matchId) => {
+        const result = cancelMatch(matchId, me.phone);
+        if (!result.ok) {
+          onToast('❌ ' + result.reason);
+          if (result.needSubscription) {
+            // 약간의 텀 두고 안내
+            setTimeout(() => onToast('💎 프로필 탭에서 구독을 활성화할 수 있어요'), 2000);
+          }
+          return;
+        }
+        // 정상 취소
+        if (result.remainingUntilBlock !== undefined && !currentMe.isSubscribed) {
+          if (result.remainingUntilBlock <= 0) {
+            onToast('매칭을 취소했어요. 남은 취소 한도: 0회 (다음부터 차단)');
+          } else {
+            onToast(`매칭을 취소했어요. 남은 취소 한도: ${result.remainingUntilBlock}회`);
+          }
+        } else {
+          onToast('매칭을 취소했어요');
+        }
+        bump();
+        onUserUpdate && onUserUpdate();  // 상위 state 갱신
+      };
+
+      const handleCancelWaiting = (reqId) => {
+        cancelWaitingRequest(reqId);
+        onToast('대기열에서 제외했어요 (패널티 없음)');
+        bump();
+      };
+
+      // 공용 포맷터
+      const dayLabel = (d) => {
+        const today = new Date(); today.setHours(0,0,0,0);
+        const target = new Date(d); target.setHours(0,0,0,0);
+        const diff = Math.round((target - today) / (1000*60*60*24));
+        if (diff === 0) return '오늘';
+        if (diff === 1) return '내일';
+        if (diff === 2) return '모레';
+        const m = target.getMonth()+1, dd = target.getDate();
+        return `${m}/${dd}`;
+      };
+
+      // ===== 매칭 카드 렌더러 =====
+      const MatchCard = ({ match, showCancel }) => {
+        const members = match.memberPhones
+          .filter(p => p !== me.phone)
+          .map(p => data.userByPhone[p])
+          .filter(Boolean);
+
+        return (
+          <div className="match-card">
+            <div className="match-card-head">
+              <div className="match-time">
+                <span className="match-day">{dayLabel(match.date)}</span>
+                <span className="match-slot">{match.slot}</span>
+              </div>
+              <span className={`status-badge status-${match.status}`}>
+                {match.status === 'confirmed' ? '확정' :
+                 match.status === 'cancelled' ? '취소됨' : match.status}
+              </span>
+            </div>
+
+            <div className="match-members">
+              {members.map(u => (
+                <div key={u.phone} className="match-member">
+                  {u.photo
+                    ? <img src={u.photo} className="match-avatar" />
+                    : <div className="match-avatar match-avatar-ph">🍽️</div>}
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ fontWeight: 700, fontSize: 14 }}>{u.name}</div>
+                    <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                      {u.ageGroup} · {u.gender} · {(u.foods || []).slice(0,2).join(', ')}
+                    </div>
+                    <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>
+                      📞 {u.phone}
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {showCancel && match.status === 'confirmed' && (
+              <button className="btn btn-ghost btn-block match-cancel-btn"
+                onClick={() => {
+                  if (confirm('이 매칭을 취소하시겠어요?\n(무료 회원은 누적 3회까지만 취소 가능)')) {
+                    handleCancelMatch(match.id);
+                  }
+                }}>
+                매칭 취소하기
+              </button>
+            )}
+
+            {match.status === 'cancelled' && match.cancelledBy && (
+              <div style={{ marginTop: 10, fontSize: 11, color: 'var(--text-muted)' }}>
+                {match.cancelledBy === me.phone
+                  ? '내가 취소한 매칭이에요'
+                  : `${data.userByPhone[match.cancelledBy]?.name || '상대방'}님이 취소했어요`}
+              </div>
+            )}
+          </div>
+        );
+      };
+
+      // ===== 대기 중 요청 카드 =====
+      const WaitingCard = ({ req }) => {
+        const filterLabels = [];
+        if (req.filter.ageGroup) filterLabels.push(req.filter.ageGroup);
+        if (req.filter.gender)   filterLabels.push(req.filter.gender);
+        if (req.filter.food)     filterLabels.push(req.filter.food);
+
+        return (
+          <div className="match-card" style={{ borderLeft: '4px solid var(--amber, #EF9F27)' }}>
+            <div className="match-card-head">
+              <div className="match-time">
+                <span className="match-day">{dayLabel(req.date)}</span>
+                <span className="match-slot">{req.slot}</span>
+              </div>
+              <span className="status-badge status-waiting">대기중</span>
+            </div>
+            <div style={{ fontSize: 13, color: 'var(--text)', marginBottom: 6 }}>
+              {req.groupSize}명 매칭 · {filterLabels.length > 0 ? filterLabels.join(' · ') : '조건 없음'}
+            </div>
+            <div style={{ fontSize: 11, color: 'var(--text-muted)', marginBottom: 10 }}>
+              조건이 맞는 대기자를 찾고 있어요...
+            </div>
+            <button className="btn btn-ghost btn-block"
+              style={{ fontSize: 13, padding: '8px' }}
+              onClick={() => handleCancelWaiting(req.id)}>
+              대기 취소
+            </button>
+          </div>
+        );
+      };
+
+      // 취소 한도 현황
+      const cancelUsed = currentMe.cancelCount || 0;
+      const cancelLimit = CANCEL_POLICY.FREE_LIMIT;
+      const isSub = !!currentMe.isSubscribed;
+
+      return (
+        <div className="screen">
+          <h2 className="title">내 매칭</h2>
+
+          {/* ===== 취소 한도 안내 ===== */}
+          <div className={`cancel-status ${isSub ? 'sub' : cancelUsed >= cancelLimit ? 'over' : ''}`}>
+            {isSub ? (
+              <>💎 <b>프리미엄 구독 중</b> · 매칭 취소 무제한</>
+            ) : cancelUsed >= cancelLimit ? (
+              <>⚠️ 취소 한도 <b>{cancelUsed}/{cancelLimit}</b> 초과 · 이제 취소 불가</>
+            ) : (
+              <>🎟️ 취소 한도 <b>{cancelUsed}/{cancelLimit}</b> 사용 · 남은 취소 {cancelLimit - cancelUsed}회</>
+            )}
+          </div>
+
+          {/* ===== 탭 전환 ===== */}
+          <div style={{ display: 'flex', gap: 6, marginBottom: 16, overflowX: 'auto' }}>
+            <button className={`chip ${tab === 'confirmed' ? 'active' : ''}`}
+              onClick={() => setTab('confirmed')}>
+              ✅ 확정 ({data.confirmed.length})
+            </button>
+            <button className={`chip ${tab === 'waiting' ? 'active' : ''}`}
+              onClick={() => setTab('waiting')}>
+              ⏳ 대기 ({data.waiting.length})
+            </button>
+            <button className={`chip ${tab === 'past' ? 'active' : ''}`}
+              onClick={() => setTab('past')}>
+              📜 지난 기록 ({data.past.length})
+            </button>
+          </div>
+
+          {/* ===== 탭 내용 ===== */}
+          {tab === 'confirmed' && (
+            data.confirmed.length === 0 ? (
+              <div className="empty">
+                <div className="empty-emoji">🥢</div>
+                <p>확정된 매칭이 없어요</p>
+                <p style={{ fontSize: 12, marginTop: 4 }}>매칭 탭에서 대기열 등록해보세요!</p>
+              </div>
+            ) : (
+              <div className="match-list">
+                {data.confirmed.map(m => (
+                  <MatchCard key={m.id} match={m} showCancel={true} />
+                ))}
+              </div>
+            )
+          )}
+
+          {tab === 'waiting' && (
+            data.waiting.length === 0 ? (
+              <div className="empty">
+                <div className="empty-emoji">💤</div>
+                <p>대기 중인 요청이 없어요</p>
+              </div>
+            ) : (
+              <div className="match-list">
+                {data.waiting.map(r => <WaitingCard key={r.id} req={r} />)}
+              </div>
+            )
+          )}
+
+          {tab === 'past' && (
+            data.past.length === 0 ? (
+              <div className="empty">
+                <div className="empty-emoji">📜</div>
+                <p>아직 지난 매칭 기록이 없어요</p>
+              </div>
+            ) : (
+              <div className="match-list">
+                {data.past.map(m => <MatchCard key={m.id} match={m} showCancel={false} />)}
+              </div>
+            )
+          )}
+        </div>
+      );
+    };
+
+    /* ===========================================================
+       📱 화면: MembersScreen - 전체 멤버 브라우징
+    =========================================================== */
+    const MembersScreen = ({ me, onSelect }) => {
+      const users = storage.get(STORAGE_KEYS.USERS, [])
+        .filter(u => u.phone !== me.phone);
+
+      return (
+        <div className="screen">
+          <h2 className="title">멤버 둘러보기</h2>
+          <p className="subtitle">총 {users.length}명의 점심 친구가 있어요</p>
+
+          {users.length === 0 ? (
+            <div className="empty">
+              <div className="empty-emoji">🙏</div>
+              <p>아직 다른 멤버가 없어요</p>
+            </div>
+          ) : (
+            <div className="member-list">
+              {users.map(u => (
+                <div key={u.phone} className="member-item" onClick={() => onSelect(u)}>
+                  {u.photo
+                    ? <img src={u.photo} />
+                    : <div className="mini-avatar">🍽️</div>}
+                  <div className="member-info">
+                    <div className="member-name">{u.name}</div>
+                    <div className="member-desc">
+                      {u.ageGroup} · {u.gender} · {u.foods?.slice(0, 2).join(', ')}
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      );
+    };
+
+    /* ===========================================================
+       📱 화면: InboxScreen - 쪽지 + 하트 수신함
+    =========================================================== */
+    const InboxScreen = ({ me }) => {
+      const [tab, setTab] = React.useState('messages');
+
+      const allMsgs = storage.get(STORAGE_KEYS.MESSAGES, [])
+        .filter(m => m.to === me.phone)
+        .sort((a, b) => b.at - a.at);
+
+      const allHearts = storage.get(STORAGE_KEYS.HEARTS, [])
+        .filter(h => h.to === me.phone);
+
+      const users = storage.get(STORAGE_KEYS.USERS, []);
+      const heartSenders = allHearts.map(h => {
+        const sender = users.find(u => u.phone === h.from);
+        return { ...h, sender };
+      });
+
+      const fmtTime = (ts) => {
+        const d = new Date(ts);
+        const now = Date.now();
+        const diff = now - ts;
+        if (diff < 60000) return '방금 전';
+        if (diff < 3600000) return `${Math.floor(diff / 60000)}분 전`;
+        if (diff < 86400000) return `${Math.floor(diff / 3600000)}시간 전`;
+        return `${d.getMonth() + 1}/${d.getDate()}`;
+      };
+
+      return (
+        <div className="screen">
+          <h2 className="title">받은 함</h2>
+
+          {/* 탭 전환 */}
+          <div style={{ display: 'flex', gap: 8, marginBottom: 16 }}>
+            <button
+              className={`chip ${tab === 'messages' ? 'active' : ''}`}
+              onClick={() => setTab('messages')}>
+              ✉️ 쪽지 ({allMsgs.length})
+            </button>
+            <button
+              className={`chip ${tab === 'hearts' ? 'active' : ''}`}
+              onClick={() => setTab('hearts')}>
+              💖 하트 ({allHearts.length})
+            </button>
+          </div>
+
+          {/* 쪽지 목록 */}
+          {tab === 'messages' && (
+            allMsgs.length === 0 ? (
+              <div className="empty">
+                <div className="empty-emoji">📭</div>
+                <p>아직 받은 쪽지가 없어요</p>
+              </div>
+            ) : (
+              <div>
+                {allMsgs.map((m, i) => (
+                  <div key={i} className="msg-item">
+                    <div className="msg-from">
+                      {m.fromName}
+                      {/* 🆕 단체 쪽지면 배지로 표시 */}
+                      {m.isGroup && (
+                        <span style={{
+                          marginLeft: 8, fontSize: 10, fontWeight: 700,
+                          background: 'var(--primary)', color: '#fff',
+                          padding: '2px 8px', borderRadius: 999,
+                        }}>
+                          👥 {m.groupSize}명 단체
+                        </span>
+                      )}
+                    </div>
+                    <div className="msg-body">{m.text}</div>
+                    <div className="msg-time">{fmtTime(m.at)}</div>
+                  </div>
+                ))}
+              </div>
+            )
+          )}
+
+          {/* 하트 목록 */}
+          {tab === 'hearts' && (
+            heartSenders.length === 0 ? (
+              <div className="empty">
+                <div className="empty-emoji">💔</div>
+                <p>아직 받은 하트가 없어요</p>
+              </div>
+            ) : (
+              <div className="member-list">
+                {heartSenders.map((h, i) => h.sender && (
+                  <div key={i} className="member-item">
+                    {h.sender.photo
+                      ? <img src={h.sender.photo} />
+                      : <div className="mini-avatar">🍽️</div>}
+                    <div className="member-info">
+                      <div className="member-name">
+                        💖 {h.sender.name}
+                      </div>
+                      <div className="member-desc">
+                        {h.sender.ageGroup} · {h.sender.gender} · {fmtTime(h.at)}
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )
+          )}
+        </div>
+      );
+    };
+
+    /* ===========================================================
+       📱 화면: MyProfileScreen - 내 프로필 + 구독 관리
+    =========================================================== */
+    const MyProfileScreen = ({ me, onLogout, onToast, onUserUpdate }) => {
+      // 구독 토글 (실제 결제 없이 데모용)
+      const toggleSubscription = () => {
+        const users = storage.get(STORAGE_KEYS.USERS, []);
+        const updated = users.map(u =>
+          u.phone === me.phone ? { ...u, isSubscribed: !u.isSubscribed } : u
+        );
+        storage.set(STORAGE_KEYS.USERS, updated);
+        onToast(me.isSubscribed ? '구독을 해지했어요' : '💎 프리미엄 구독 활성화!');
+        onUserUpdate && onUserUpdate();
+      };
+
+      const cancelUsed = me.cancelCount || 0;
+      const cancelLimit = CANCEL_POLICY.FREE_LIMIT;
+      const isSub = !!me.isSubscribed;
+
+      return (
+        <div className="screen">
+          <h2 className="title">내 프로필</h2>
+          <p className="subtitle">다른 사람에게 이렇게 보여요</p>
+
+          <div className="profile-card">
+            {me.photo
+              ? <img src={me.photo} className="avatar" />
+              : <Avatar photo={null} />}
+            <h3 className="profile-name">
+              {me.name}
+              {isSub && <span style={{
+                marginLeft: 8, fontSize: 12, padding: '3px 8px',
+                background: '#F4772E', color: '#fff', borderRadius: 999,
+                verticalAlign: 'middle',
+              }}>💎 PRO</span>}
+            </h3>
+            <p className="profile-meta">{me.ageGroup} · {me.gender}</p>
+            <p className="profile-meta">📞 {me.phone}</p>
+            {me.bio && <div className="profile-bio">{me.bio}</div>}
+            <div className="tag-row">
+              {me.foods?.map(f => <span key={f} className="tag">#{f}</span>)}
+            </div>
+          </div>
+
+          {/* ===== 🆕 구독 / 취소 한도 관리 카드 ===== */}
+          <div className={`subscription-card ${isSub ? 'active' : ''}`}>
+            <div className="sub-title">
+              {isSub ? '💎 프리미엄 구독 중' : '🎟️ 무료 회원'}
+            </div>
+            <div className="sub-desc">
+              {isSub
+                ? '매칭 취소 무제한 · 우선 매칭 기회'
+                : `매칭 취소 ${cancelUsed}/${cancelLimit}회 사용${cancelUsed >= cancelLimit ? ' (한도 초과)' : ''}`}
+            </div>
+            <button className={`btn ${isSub ? 'btn-ghost' : 'btn-primary'} btn-block`}
+              style={{ marginTop: 10 }}
+              onClick={toggleSubscription}>
+              {isSub ? '구독 해지하기' : '💎 프리미엄 구독하기'}
+            </button>
+            {!isSub && (
+              <div style={{ marginTop: 8, fontSize: 11, color: 'var(--text-muted)', textAlign: 'center' }}>
+                (데모: 결제 없이 바로 활성화)
+              </div>
+            )}
+          </div>
+
+          <button className="btn btn-ghost btn-block" onClick={onLogout} style={{ marginTop: 16 }}>
+            로그아웃
+          </button>
+        </div>
+      );
+    };
+
+    /* ===========================================================
+       📱 화면: OtherProfileScreen - 다른 멤버 상세
+    =========================================================== */
+    const OtherProfileScreen = ({ target, me, onBack, onToast }) => {
+      const [msgModal, setMsgModal] = React.useState(false);
+      const [msgText, setMsgText] = React.useState('');
+
+      const sendHeart = () => {
+        const hearts = storage.get(STORAGE_KEYS.HEARTS, []);
+        hearts.push({ from: me.phone, to: target.phone, at: Date.now() });
+        storage.set(STORAGE_KEYS.HEARTS, hearts);
+        onToast(`💖 ${target.name}님에게 하트를 보냈어요!`);
+      };
+
+      const sendMessage = () => {
+        if (!msgText.trim()) return;
+        const msgs = storage.get(STORAGE_KEYS.MESSAGES, []);
+        msgs.push({
+          from: me.phone, fromName: me.name,
+          to: target.phone, toName: target.name,
+          text: msgText.trim(), at: Date.now(),
+        });
+        storage.set(STORAGE_KEYS.MESSAGES, msgs);
+        setMsgText('');
+        setMsgModal(false);
+        onToast(`✉️ ${target.name}님에게 쪽지를 보냈어요!`);
+      };
+
+      return (
+        <div className="screen">
+          <button className="btn btn-ghost" onClick={onBack} style={{ marginBottom: 12 }}>
+            ← 뒤로
+          </button>
+
+          <div className="profile-card">
+            {target.photo
+              ? <img src={target.photo} className="avatar" />
+              : <Avatar photo={null} />}
+            <h3 className="profile-name">{target.name}</h3>
+            <p className="profile-meta">{target.ageGroup} · {target.gender}</p>
+            {target.bio && <div className="profile-bio">{target.bio}</div>}
+            <div className="tag-row">
+              {target.foods?.map(f => <span key={f} className="tag">#{f}</span>)}
+            </div>
+            <div className="action-row">
+              <button className="action-btn heart" onClick={sendHeart}>
+                💖 하트 보내기
+              </button>
+              <button className="action-btn msg" onClick={() => setMsgModal(true)}>
+                ✉️ 쪽지 보내기
+              </button>
+            </div>
+          </div>
+
+          {msgModal && (
+            <div className="modal-backdrop" onClick={() => setMsgModal(false)}>
+              <div className="modal" onClick={e => e.stopPropagation()}>
+                <h3 className="modal-title">{target.name}님에게 쪽지 보내기</h3>
+                <textarea className="textarea"
+                  placeholder="오늘 점심 같이 어때요?"
+                  value={msgText}
+                  onChange={e => setMsgText(e.target.value)}
+                  style={{ marginBottom: 12 }} />
+                <button className="btn btn-primary btn-block" onClick={sendMessage}>
+                  보내기
+                </button>
+                <button className="btn btn-ghost btn-block"
+                  onClick={() => setMsgModal(false)}
+                  style={{ marginTop: 8 }}>
+                  취소
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      );
+    };
+
+    /* ===========================================================
+       🧭 하단 탭바
+    =========================================================== */
+    const TabBar = ({ current, onChange, inboxCount, matchCount }) => {
+      const tabs = [
+        { id: 'match',    icon: '🍽️', label: '매칭' },
+        { id: 'mymatches',icon: '🎯', label: '내매칭' },  // 🆕
+        { id: 'members',  icon: '👥', label: '멤버' },
+        { id: 'inbox',    icon: '💌', label: '받은함' },
+        { id: 'profile',  icon: '👤', label: '내정보' },
+      ];
+      return (
+        <div className="tabbar">
+          {tabs.map(t => (
+            <button key={t.id}
+              className={`tab-item ${current === t.id ? 'active' : ''}`}
+              onClick={() => onChange(t.id)}>
+              <div style={{ position: 'relative' }}>
+                <span className="tab-icon">{t.icon}</span>
+                {t.id === 'inbox' && inboxCount > 0 && (
+                  <span className="tab-badge">{inboxCount}</span>
+                )}
+                {t.id === 'mymatches' && matchCount > 0 && (
+                  <span className="tab-badge">{matchCount}</span>
+                )}
+              </div>
+              <span>{t.label}</span>
+            </button>
+          ))}
+        </div>
+      );
+    };
+
+    /* ===========================================================
+       🏠 최상위 App 컴포넌트
+       - 라우팅 없이 상태 기반 화면 전환 (라이트 앱 컨셉)
+    =========================================================== */
+    const App = () => {
+      // 현재 로그인된 유저
+      const [me, setMe] = React.useState(() => {
+        const phone = storage.get(STORAGE_KEYS.CURRENT);
+        if (!phone) return null;
+        const users = storage.get(STORAGE_KEYS.USERS, []);
+        return users.find(u => u.phone === phone) || null;
+      });
+
+      // 현재 화면 (onboarding / login / signup / match / members / inbox / profile / other)
+      const [screen, setScreen] = React.useState(me ? 'match' : 'onboarding');
+      const [activeTab, setActiveTab] = React.useState('match');
+      const [selectedUser, setSelectedUser] = React.useState(null);
+      const [toast, setToast] = React.useState('');
+
+      const showToast = (msg) => setToast(msg);
+
+      // 로그인 성공 → 메인으로
+      const handleLoginSuccess = (user) => {
+        setMe(user);
+        setScreen('match');
+        setActiveTab('match');
+      };
+
+      // 로그아웃 → 세션 제거
+      const handleLogout = () => {
+        localStorage.removeItem(STORAGE_KEYS.CURRENT);
+        setMe(null);
+        setScreen('onboarding');
+      };
+
+      // 🆕 유저 상태 리프레시 (구독/취소 후 최신 정보 반영)
+      const refreshMe = React.useCallback(() => {
+        const users = storage.get(STORAGE_KEYS.USERS, []);
+        const updated = users.find(u => u.phone === me?.phone);
+        if (updated) setMe(updated);
+      }, [me?.phone]);
+
+      // 받은 함 배지 카운트
+      const inboxCount = React.useMemo(() => {
+        if (!me) return 0;
+        const msgs = storage.get(STORAGE_KEYS.MESSAGES, []).filter(m => m.to === me.phone).length;
+        const hearts = storage.get(STORAGE_KEYS.HEARTS, []).filter(h => h.to === me.phone).length;
+        return msgs + hearts;
+      }, [me, toast, screen, activeTab]);
+
+      // 🆕 내 매칭 배지 카운트 (확정 + 대기)
+      const matchCount = React.useMemo(() => {
+        if (!me) return 0;
+        const matches = storage.get(STORAGE_KEYS.MATCHES, [])
+          .filter(m => m.memberPhones.includes(me.phone) && m.status === 'confirmed').length;
+        const waiting = storage.get(STORAGE_KEYS.REQUESTS, [])
+          .filter(r => r.phone === me.phone && r.status === 'waiting').length;
+        return matches + waiting;
+      }, [me, toast, screen, activeTab]);
+
+      // 탭 전환 → 화면 전환
+      const handleTabChange = (t) => {
+        setActiveTab(t);
+        setScreen(t);
+        setSelectedUser(null);
+      };
+
+      // 멤버 리스트에서 유저 선택 → 상세보기로
+      const handleSelectUser = (u) => {
+        setSelectedUser(u);
+        setScreen('other');
+      };
+
+      /* ---------- 화면 렌더링 ---------- */
+      let content = null;
+
+      if (!me) {
+        if (screen === 'signup')    content = <SignupScreen onDone={handleLoginSuccess} onCancel={() => setScreen('onboarding')} />;
+        else if (screen === 'login') content = <LoginScreen onDone={handleLoginSuccess} onCancel={() => setScreen('onboarding')} />;
+        else                         content = <OnboardingScreen onLogin={() => setScreen('login')} onSignup={() => setScreen('signup')} />;
+      } else {
+        if (screen === 'match')
+          content = <MatchScreen me={me} onToast={showToast}
+            onGoToMatches={() => { setActiveTab('mymatches'); setScreen('mymatches'); }} />;
+        else if (screen === 'mymatches')
+          content = <MyMatchesScreen me={me} onToast={showToast} onUserUpdate={refreshMe} />;
+        else if (screen === 'members') content = <MembersScreen me={me} onSelect={handleSelectUser} />;
+        else if (screen === 'inbox')   content = <InboxScreen me={me} />;
+        else if (screen === 'profile')
+          content = <MyProfileScreen me={me} onLogout={handleLogout}
+            onToast={showToast} onUserUpdate={refreshMe} />;
+        else if (screen === 'other' && selectedUser)
+          content = <OtherProfileScreen target={selectedUser} me={me}
+            onBack={() => { setScreen(activeTab); setSelectedUser(null); }}
+            onToast={showToast} />;
+      }
+
+      return (
+        <>
+          {/* 상단 헤더 (로그인 이후에만) */}
+          {me && (
+            <div className="header">
+              <div className="logo">🍱 Lunch<span>Mate</span></div>
+              <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>
+                안녕하세요, {me.name}님
+              </div>
+            </div>
+          )}
+
+          {content}
+
+          {/* 탭바 (로그인 이후에만) */}
+          {me && <TabBar current={activeTab} onChange={handleTabChange}
+            inboxCount={inboxCount} matchCount={matchCount} />}
+
+          {/* 토스트 */}
+          {toast && <Toast message={toast} onDone={() => setToast('')} />}
+        </>
+      );
+    };
+
+    /* ===========================================================
+       🚀 React 렌더링 엔트리
+    =========================================================== */
+    const root = ReactDOM.createRoot(document.getElementById('root'));
+    root.render(<App />);
+  </script>
+</body>
+</html>
